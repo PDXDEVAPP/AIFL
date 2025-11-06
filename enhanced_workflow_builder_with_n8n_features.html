@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Workflow Builder with n8n-inspired Features</title>
+    
+    <!-- Core Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"></script>
+    
+    <!-- Document Processing Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    
+    <!-- ML & Vision Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.0.2/dist/tesseract.min.js"></script>
+    
+    <!-- Workflow Visualization -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    
+    <style>
+        /* n8n-inspired styling */
+        .workflow-canvas {
+            background-image: 
+                radial-gradient(circle at 1px 1px, rgba(0,0,0,0.05) 1px, transparent 0);
+            background-size: 20px 20px;
+        }
+        
+        .node {
+            background: white;
+            border: 2px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            cursor: grab;
+            transition: all 0.2s ease;
+            min-width: 200px;
+            max-width: 280px;
+        }
+        
+        .node:hover {
+            border-color: #3b82f6;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transform: translateY(-1px);
+        }
+        
+        .node.selected {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        
+        .node.running {
+            border-color: #10b981;
+            animation: node-running 1.5s infinite;
+        }
+        
+        @keyframes node-running {
+            0%, 100% { border-color: #10b981; }
+            50% { border-color: #059669; }
+        }
+        
+        .node.executed {
+            border-color: #10b981;
+            background: linear-gradient(135deg, #f0fdf4, #ecfdf5);
+        }
+        
+        .node.error {
+            border-color: #ef4444;
+            background: linear-gradient(135deg, #fef2f2, #fef2f2);
+        }
+        
+        .port {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #6b7280;
+            border: 2px solid white;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: absolute;
+        }
+        
+        .port:hover {
+            background: #3b82f6;
+            transform: scale(1.3);
+            z-index: 10;
+        }
+        
+        .port.input {
+            left: -8px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        
+        .port.output {
+            right: -8px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        
+        .connection-line {
+            stroke: #64748b;
+            stroke-width: 2;
+            fill: none;
+            cursor: pointer;
+            transition: stroke 0.2s ease;
+        }
+        
+        .connection-line:hover {
+            stroke: #3b82f6;
+        }
+        
+        .connection-line.executing {
+            stroke: #10b981;
+            animation: flow-animation 2s linear infinite;
+        }
+        
+        @keyframes flow-animation {
+            0% { stroke-dasharray: 5, 5; stroke-dashoffset: 100; }
+            100% { stroke-dasharray: 5, 5; stroke-dashoffset: 0; }
+        }
+        
+        .palette-item {
+            cursor: grab;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 12px;
+            margin: 8px 0;
+            background: white;
+            transition: all 0.2s ease;
+        }
+        
+        .palette-item:hover {
+            border-color: #3b82f6;
+            background: #f8fafc;
+            transform: translateX(2px);
+        }
+        
+        .dragging {
+            opacity: 0.7;
+            transform: rotate(5deg);
+            z-index: 1000;
+        }
+        
+        .execution-timeline {
+            border-left: 3px solid #e2e8f0;
+            padding-left: 20px;
+        }
+        
+        .execution-step {
+            position: relative;
+            margin-bottom: 20px;
+        }
+        
+        .execution-step::before {
+            content: '';
+            position: absolute;
+            left: -25px;
+            top: 8px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #e2e8f0;
+            border: 3px solid white;
+        }
+        
+        .execution-step.executed::before {
+            background: #10b981;
+        }
+        
+        .execution-step.running::before {
+            background: #f59e0b;
+            animation: pulse 1.5s infinite;
+        }
+        
+        .execution-step.error::before {
+            background: #ef4444;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+        
+        .log-entry {
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 12px;
+            padding: 4px 8px;
+            margin: 2px 0;
+            border-radius: 4px;
+            border-left: 3px solid;
+        }
+        
+        .log-entry.info {
+            background: #f8fafc;
+            border-left-color: #3b82f6;
+            color: #1e40af;
+        }
+        
+        .log-entry.success {
+            background: #f0fdf4;
+            border-left-color: #10b981;
+            color: #047857;
+        }
+        
+        .log-entry.error {
+            background: #fef2f2;
+            border-left-color: #ef4444;
+            color: #dc2626;
+        }
+        
+        .log-entry.warning {
+            background: #fffbeb;
+            border-left-color: #f59e0b;
+            color: #d97706;
+        }
+        
+        .condition-node {
+            background: linear-gradient(135deg, #fef3c7, #fde68a);
+            border-color: #f59e0b;
+        }
+        
+        .loop-node {
+            background: linear-gradient(135deg, #ddd6fe, #c4b5fd);
+            border-color: #8b5cf6;
+        }
+        
+        .ai-node {
+            background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+            border-color: #3b82f6;
+        }
+        
+        .document-node {
+            background: linear-gradient(135deg, #dcfce7, #bbf7d0);
+            border-color: #10b981;
+        }
+        
+        .vision-node {
+            background: linear-gradient(135deg, #fce7f3, #fbcfe8);
+            border-color: #ec4899;
+        }
+        
+        .analytics-dashboard {
+            background: linear-gradient(135deg, #f3f4f6, #e5e7eb);
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .metric-card {
+            background: white;
+            border-radius: 6px;
+            padding: 16px;
+            border: 1px solid #e5e7eb;
+            transition: all 0.2s ease;
+        }
+        
+        .metric-card:hover {
+            border-color: #3b82f6;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="min-h-screen">
+        <!-- Header -->
+        <header class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between items-center py-4">
+                    <div class="flex items-center space-x-4">
+                        <h1 class="text-2xl font-bold text-gray-900">AI Workflow Builder</h1>
+                        <span class="text-sm text-gray-500">n8n-inspired Workflow Automation</span>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <button id="execute-workflow" class="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors">
+                            <i class="fas fa-play mr-2"></i>Execute Workflow
+                        </button>
+                        <button id="save-workflow" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">
+                            <i class="fas fa-save mr-2"></i>Save
+                        </button>
+                        <button id="clear-workflow" class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors">
+                            <i class="fas fa-trash mr-2"></i>Clear
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="flex h-screen">
+            <!-- Left Sidebar - Node Palette -->
+            <div class="w-80 bg-white border-r border-gray-200 overflow-y-auto">
+                <div class="p-4">
+                    <h2 class="text-lg font-semibold text-gray-900 mb-4">
+                        <i class="fas fa-cube mr-2"></i>Node Palette
+                    </h2>
+                    
+                    <!-- Document Processing Nodes -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-medium text-gray-700 mb-3">📄 Document Processing</h3>
+                        <div class="palette-item" draggable="true" data-node-type="pdf-reader">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-file-pdf text-red-600"></i>
+                                <div>
+                                    <div class="font-medium">PDF Reader</div>
+                                    <div class="text-sm text-gray-500">Extract text from PDF files</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="docx-reader">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-file-word text-blue-600"></i>
+                                <div>
+                                    <div class="font-medium">DOCX Reader</div>
+                                    <div class="text-sm text-gray-500">Process Word documents</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="csv-parser">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-file-csv text-green-600"></i>
+                                <div>
+                                    <div class="font-medium">CSV Parser</div>
+                                    <div class="text-sm text-gray-500">Parse CSV data</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="text-splitter">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-cut text-purple-600"></i>
+                                <div>
+                                    <div class="font-medium">Text Splitter</div>
+                                    <div class="text-sm text-gray-500">Chunk text for processing</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- AI & ML Nodes -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-medium text-gray-700 mb-3">🧠 AI & ML</h3>
+                        <div class="palette-item" draggable="true" data-node-type="rag-embedder">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-brain text-blue-600"></i>
+                                <div>
+                                    <div class="font-medium">RAG Embedder</div>
+                                    <div class="text-sm text-gray-500">Generate vector embeddings</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="ai-provider">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-robot text-indigo-600"></i>
+                                <div>
+                                    <div class="font-medium">AI Provider</div>
+                                    <div class="text-sm text-gray-500">OpenAI, Claude, etc.</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="semantic-search">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-search text-cyan-600"></i>
+                                <div>
+                                    <div class="font-medium">Semantic Search</div>
+                                    <div class="text-sm text-gray-500">Find relevant content</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="yolo-detector">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-eye text-pink-600"></i>
+                                <div>
+                                    <div class="font-medium">YOLO Detector</div>
+                                    <div class="text-sm text-gray-500">Object detection in images</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="ocr-processor">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-font text-gray-600"></i>
+                                <div>
+                                    <div class="font-medium">OCR Processor</div>
+                                    <div class="text-sm text-gray-500">Extract text from images</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Logic & Control Nodes -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-medium text-gray-700 mb-3">🔄 Logic & Control</h3>
+                        <div class="palette-item" draggable="true" data-node-type="condition">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-code-branch text-orange-600"></i>
+                                <div>
+                                    <div class="font-medium">Condition</div>
+                                    <div class="text-sm text-gray-500">IF/THEN logic</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="loop">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-redo text-purple-600"></i>
+                                <div>
+                                    <div class="font-medium">Loop</div>
+                                    <div class="text-sm text-gray-500">Iterate over data</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="merge">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-compress text-gray-600"></i>
+                                <div>
+                                    <div class="font-medium">Merge</div>
+                                    <div class="text-sm text-gray-500">Combine multiple inputs</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Output Nodes -->
+                    <div class="mb-6">
+                        <h3 class="text-md font-medium text-gray-700 mb-3">📤 Output</h3>
+                        <div class="palette-item" draggable="true" data-node-type="response-generator">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-comment-alt text-green-600"></i>
+                                <div>
+                                    <div class="font-medium">Response Generator</div>
+                                    <div class="text-sm text-gray-500">Generate final response</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="document-viewer">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-file-alt text-blue-600"></i>
+                                <div>
+                                    <div class="font-medium">Document Viewer</div>
+                                    <div class="text-sm text-gray-500">Display documents</div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="palette-item" draggable="true" data-node-type="webhook">
+                            <div class="flex items-center space-x-3">
+                                <i class="fas fa-link text-purple-600"></i>
+                                <div>
+                                    <div class="font-medium">Webhook</div>
+                                    <div class="text-sm text-gray-500">Send data to external API</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Main Canvas Area -->
+            <div class="flex-1 flex">
+                <!-- Workflow Canvas -->
+                <div class="flex-1 workflow-canvas relative overflow-hidden" id="workflow-canvas">
+                    <svg class="absolute inset-0 w-full h-full" id="connection-layer"></svg>
+                    
+                    <!-- Welcome Message -->
+                    <div class="absolute inset-0 flex items-center justify-center">
+                        <div class="text-center text-gray-500">
+                            <i class="fas fa-project-diagram text-6xl mb-4"></i>
+                            <h3 class="text-xl font-semibold mb-2">Drag nodes here to build your AI workflow</h3>
+                            <p class="text-sm">Create automated workflows by connecting AI, document processing, and logic nodes</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Right Panel - Properties & Monitoring -->
+                <div class="w-80 bg-white border-l border-gray-200 flex flex-col">
+                    <!-- Tab Navigation -->
+                    <div class="border-b border-gray-200">
+                        <div class="flex">
+                            <button class="tab-button px-4 py-3 text-sm font-medium border-b-2 border-blue-600 text-blue-600" data-tab="properties">
+                                Properties
+                            </button>
+                            <button class="tab-button px-4 py-3 text-sm font-medium text-gray-500 hover:text-gray-700" data-tab="execution">
+                                Execution
+                            </button>
+                            <button class="tab-button px-4 py-3 text-sm font-medium text-gray-500 hover:text-gray-700" data-tab="analytics">
+                                Analytics
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Tab Content -->
+                    <div class="flex-1 overflow-y-auto">
+                        <!-- Properties Panel -->
+                        <div id="properties-panel" class="p-4">
+                            <h3 class="text-lg font-semibold mb-4">Node Properties</h3>
+                            <div id="node-properties" class="text-gray-500 text-center py-8">
+                                <i class="fas fa-info-circle text-2xl mb-3"></i>
+                                <p>Select a node to view and edit its properties</p>
+                            </div>
+                        </div>
+                        
+                        <!-- Execution Panel -->
+                        <div id="execution-panel" class="hidden p-4">
+                            <h3 class="text-lg font-semibold mb-4">Execution Monitor</h3>
+                            
+                            <!-- Workflow Status -->
+                            <div class="mb-6">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-sm font-medium">Workflow Status</span>
+                                    <span id="workflow-status" class="text-xs px-2 py-1 rounded-full bg-gray-200 text-gray-700">Idle</span>
+                                </div>
+                                <div class="progress-bar h-2">
+                                    <div id="execution-progress" class="progress-fill h-full" style="width: 0%"></div>
+                                </div>
+                            </div>
+                            
+                            <!-- Execution Timeline -->
+                            <div class="execution-timeline mb-6">
+                                <h4 class="text-sm font-semibold mb-3">Execution Timeline</h4>
+                                <div id="execution-timeline"></div>
+                            </div>
+                            
+                            <!-- Logs -->
+                            <div>
+                                <div class="flex items-center justify-between mb-3">
+                                    <h4 class="text-sm font-semibold">Execution Logs</h4>
+                                    <button id="clear-logs" class="text-xs text-gray-500 hover:text-gray-700">
+                                        <i class="fas fa-eraser mr-1"></i>Clear
+                                    </button>
+                                </div>
+                                <div id="execution-logs" class="max-h-64 overflow-y-auto bg-gray-50 rounded p-2">
+                                    <div class="text-sm text-gray-500 text-center py-4">
+                                        <i class="fas fa-scroll text-2xl mb-2"></i>
+                                        <p>No execution logs yet</p>
+                                        <p class="text-xs">Execute a workflow to see logs here</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Analytics Panel -->
+                        <div id="analytics-panel" class="hidden p-4">
+                            <h3 class="text-lg font-semibold mb-4">Workflow Analytics</h3>
+                            
+                            <div class="analytics-dashboard">
+                                <!-- Performance Metrics -->
+                                <div class="grid grid-cols-2 gap-4 mb-6">
+                                    <div class="metric-card">
+                                        <div class="text-2xl font-bold text-blue-600" id="total-executions">0</div>
+                                        <div class="text-sm text-gray-600">Total Executions</div>
+                                    </div>
+                                    <div class="metric-card">
+                                        <div class="text-2xl font-bold text-green-600" id="success-rate">100%</div>
+                                        <div class="text-sm text-gray-600">Success Rate</div>
+                                    </div>
+                                    <div class="metric-card">
+                                        <div class="text-2xl font-bold text-purple-600" id="avg-execution-time">0ms</div>
+                                        <div class="text-sm text-gray-600">Avg Execution Time</div>
+                                    </div>
+                                    <div class="metric-card">
+                                        <div class="text-2xl font-bold text-orange-600" id="node-count">0</div>
+                                        <div class="text-sm text-gray-600">Active Nodes</div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Node Performance -->
+                                <div class="mb-4">
+                                    <h5 class="text-sm font-semibold mb-2">Node Performance</h5>
+                                    <div id="node-performance"></div>
+                                </div>
+                                
+                                <!-- Execution History -->
+                                <div>
+                                    <h5 class="text-sm font-semibold mb-2">Recent Executions</h5>
+                                    <div id="execution-history"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Processing Modal -->
+    <div id="processing-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+            <div class="text-center">
+                <div class="loading-spinner mx-auto mb-4"></div>
+                <h3 id="processing-title" class="text-lg font-semibold mb-2">Processing</h3>
+                <p id="processing-text" class="text-gray-600">Please wait...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // PDF.js configuration
+        if (typeof pdfjsLib !== 'undefined') {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.worker.min.js';
+        }
+        
+        // Global state
+        let nodes = [];
+        let connections = [];
+        let selectedNode = null;
+        let executionState = {
+            running: false,
+            currentNode: null,
+            logs: [],
+            timeline: [],
+            startTime: null
+        };
+        
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeEventListeners();
+            initializeDragAndDrop();
+        });
+        
+        function initializeEventListeners() {
+            // Tab navigation
+            document.querySelectorAll('.tab-button').forEach(button => {
+                button.addEventListener('click', function() {
+                    switchTab(this.dataset.tab);
+                });
+            });
+            
+            // Workflow controls
+            document.getElementById('execute-workflow').addEventListener('click', executeWorkflow);
+            document.getElementById('save-workflow').addEventListener('click', saveWorkflow);
+            document.getElementById('clear-workflow').addEventListener('click', clearWorkflow);
+            document.getElementById('clear-logs').addEventListener('click', clearLogs);
+            
+            // Node dragging from palette
+            initializePaletteDragAndDrop();
+            
+            // Canvas interactions
+            const canvas = document.getElementById('workflow-canvas');
+            canvas.addEventListener('click', function(e) {
+                if (e.target === canvas || e.target.id === 'connection-layer') {
+                    selectNode(null);
+                }
+            });
+        }
+        
+        function initializeDragAndDrop() {
+            const canvas = document.getElementById('workflow-canvas');
+            
+            canvas.addEventListener('dragover', function(e) {
+                e.preventDefault();
+                canvas.classList.add('drag-over');
+            });
+            
+            canvas.addEventListener('dragleave', function(e) {
+                if (e.target === canvas) {
+                    canvas.classList.remove('drag-over');
+                }
+            });
+            
+            canvas.addEventListener('drop', function(e) {
+                e.preventDefault();
+                canvas.classList.remove('drag-over');
+                
+                const nodeType = e.dataTransfer.getData('text/plain');
+                if (nodeType) {
+                    const rect = canvas.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    
+                    createNode(nodeType, x, y);
+                }
+            });
+        }
+        
+        function initializePaletteDragAndDrop() {
+            document.querySelectorAll('.palette-item').forEach(item => {
+                item.addEventListener('dragstart', function(e) {
+                    e.dataTransfer.setData('text/plain', this.dataset.nodeType);
+                    this.classList.add('dragging');
+                });
+                
+                item.addEventListener('dragend', function() {
+                    this.classList.remove('dragging');
+                });
+            });
+        }
+        
+        function createNode(nodeType, x, y) {
+            const nodeId = generateId();
+            const node = {
+                id: nodeId,
+                type: nodeType,
+                x: x,
+                y: y,
+                data: getDefaultNodeData(nodeType),
+                inputs: getNodeInputs(nodeType),
+                outputs: getNodeOutputs(nodeType)
+            };
+            
+            nodes.push(node);
+            renderNode(node);
+            updateAnalytics();
+            logMessage(`Created ${getNodeDisplayName(nodeType)} node`, 'info');
+        }
+        
+        function renderNode(node) {
+            const canvas = document.getElementById('workflow-canvas');
+            
+            // Remove welcome message if nodes exist
+            if (nodes.length === 1) {
+                canvas.querySelector('.absolute.inset-0.flex.items-center.justify-center').style.display = 'none';
+            }
+            
+            const nodeElement = document.createElement('div');
+            nodeElement.className = `node ${getNodeClass(node.type)} absolute cursor-grab`;
+            nodeElement.style.left = `${node.x}px`;
+            nodeElement.style.top = `${node.y}px`;
+            nodeElement.dataset.nodeId = node.id;
+            nodeElement.innerHTML = `
+                <div class="p-4">
+                    <div class="flex items-center space-x-2 mb-3">
+                        <i class="${getNodeIcon(node.type)}"></i>
+                        <div>
+                            <div class="font-medium">${getNodeDisplayName(node.type)}</div>
+                            <div class="text-xs text-gray-500">${getNodeDescription(node.type)}</div>
+                        </div>
+                    </div>
+                    <div class="text-xs text-gray-600 mb-2">${getNodeStatus(node)}</div>
+                    <div class="flex justify-between items-center">
+                        <div class="w-full bg-gray-200 rounded-full h-1">
+                            <div class="bg-blue-600 h-1 rounded-full progress-indicator" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Input ports -->
+                ${node.inputs.map((input, index) => `
+                    <div class="port input" data-port-type="input" data-port-index="${index}" data-node-id="${node.id}" style="top: ${(index + 1) * 20 + 40}px"></div>
+                `).join('')}
+                
+                <!-- Output ports -->
+                ${node.outputs.map((output, index) => `
+                    <div class="port output" data-port-type="output" data-port-index="${index}" data-node-id="${node.id}" style="top: ${(index + 1) * 20 + 40}px"></div>
+                `).join('')}
+            `;
+            
+            // Add event listeners
+            nodeElement.addEventListener('click', function(e) {
+                e.stopPropagation();
+                selectNode(node.id);
+            });
+            
+            // Make node draggable within canvas
+            makeNodeDraggable(nodeElement, node);
+            
+            // Port interactions
+            nodeElement.querySelectorAll('.port').forEach(port => {
+                port.addEventListener('click', handlePortClick);
+            });
+            
+            canvas.appendChild(nodeElement);
+        }
+        
+        function makeNodeDraggable(element, node) {
+            let isDragging = false;
+            let dragStartX, dragStartY;
+            
+            element.addEventListener('mousedown', function(e) {
+                if (e.target.classList.contains('port')) return;
+                
+                isDragging = true;
+                element.classList.add('dragging');
+                dragStartX = e.clientX - node.x;
+                dragStartY = e.clientY - node.y;
+                
+                document.addEventListener('mousemove', handleDrag);
+                document.addEventListener('mouseup', handleDragEnd);
+            });
+            
+            function handleDrag(e) {
+                if (!isDragging) return;
+                
+                const canvas = document.getElementById('workflow-canvas').getBoundingClientRect();
+                const newX = Math.max(0, Math.min(e.clientX - canvas.left - dragStartX, canvas.width - 200));
+                const newY = Math.max(0, Math.min(e.clientY - canvas.top - dragStartY, canvas.height - 100));
+                
+                node.x = newX;
+                node.y = newY;
+                element.style.left = `${newX}px`;
+                element.style.top = `${newY}px`;
+                
+                updateConnectionsForNode(node.id);
+            }
+            
+            function handleDragEnd() {
+                isDragging = false;
+                element.classList.remove('dragging');
+                document.removeEventListener('mousemove', handleDrag);
+                document.removeEventListener('mouseup', handleDragEnd);
+            }
+        }
+        
+        function handlePortClick(e) {
+            e.stopPropagation();
+            
+            const portNode = e.target.dataset.nodeId;
+            const portType = e.target.dataset.portType;
+            const portIndex = parseInt(e.target.dataset.portIndex);
+            
+            if (portType === 'output') {
+                // Start connection
+                startConnection(portNode, portIndex);
+            } else {
+                // Complete connection
+                completeConnection(portNode, portIndex);
+            }
+        }
+        
+        let connectingFrom = null;
+        let connectingPort = null;
+        
+        function startConnection(nodeId, portIndex) {
+            connectingFrom = nodeId;
+            connectingPort = portIndex;
+            
+            logMessage('Select an input port to complete the connection', 'info');
+            
+            // Visual feedback
+            document.querySelectorAll('.port.output').forEach(port => {
+                if (port.dataset.nodeId === nodeId && port.dataset.portIndex === portIndex) {
+                    port.classList.add('connecting');
+                }
+            });
+        }
+        
+        function completeConnection(nodeId, portIndex) {
+            if (connectingFrom && connectingFrom !== nodeId) {
+                createConnection(connectingFrom, connectingPort, nodeId, portIndex);
+                clearConnectionState();
+            }
+        }
+        
+        function clearConnectionState() {
+            connectingFrom = null;
+            connectingPort = null;
+            document.querySelectorAll('.port.output').forEach(port => {
+                port.classList.remove('connecting');
+            });
+        }
+        
+        function createConnection(fromNodeId, fromPort, toNodeId, toPort) {
+            const fromNode = nodes.find(n => n.id === fromNodeId);
+            const toNode = nodes.find(n => n.id === toNodeId);
+            
+            if (!fromNode || !toNode) return;
+            
+            // Check for existing connection
+            const existingConnection = connections.find(c => 
+                c.from === fromNodeId && c.fromPort === fromPort &&
+                c.to === toNodeId && c.toPort === toPort
+            );
+            
+            if (existingConnection) {
+                logMessage('Connection already exists', 'warning');
+                return;
+            }
+            
+            const connection = {
+                id: generateId(),
+                from: fromNodeId,
+                fromPort: fromPort,
+                to: toNodeId,
+                toPort: toPort
+            };
+            
+            connections.push(connection);
+            drawConnection(connection);
+            logMessage(`Connected ${getNodeDisplayName(fromNode.type)} to ${getNodeDisplayName(toNode.type)}`, 'success');
+        }
+        
+        function drawConnection(connection) {
+            const svg = document.getElementById('connection-layer');
+            const fromNode = nodes.find(n => n.id === connection.from);
+            const toNode = nodes.find(n => n.id === connection.to);
+            
+            if (!fromNode || !toNode) return;
+            
+            const fromRect = getNodeRect(fromNode.id);
+            const toRect = getNodeRect(toNode.id);
+            
+            const fromX = fromRect.x + fromRect.width - 8;
+            const fromY = fromRect.y + (connection.fromPort + 1) * 20 + 60;
+            const toX = toRect.x + 8;
+            const toY = toRect.y + (connection.toPort + 1) * 20 + 60;
+            
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', `M ${fromX} ${fromY} C ${fromX + 50} ${fromY}, ${toX - 50} ${toY}, ${toX} ${toY}`);
+            path.setAttribute('class', 'connection-line');
+            path.dataset.connectionId = connection.id;
+            
+            // Add click handler for connection selection
+            path.addEventListener('click', function(e) {
+                e.stopPropagation();
+                selectConnection(connection.id);
+            });
+            
+            svg.appendChild(path);
+        }
+        
+        function updateConnectionsForNode(nodeId) {
+            // Remove existing connection paths for this node
+            document.querySelectorAll(`[data-connection-id]`).forEach(path => {
+                const connectionId = path.dataset.connectionId;
+                const connection = connections.find(c => c.id === connectionId);
+                
+                if (connection && (connection.from === nodeId || connection.to === nodeId)) {
+                    path.remove();
+                }
+            });
+            
+            // Redraw connections for this node
+            connections.forEach(connection => {
+                if (connection.from === nodeId || connection.to === nodeId) {
+                    drawConnection(connection);
+                }
+            });
+        }
+        
+        function getNodeRect(nodeId) {
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            const canvasRect = document.getElementById('workflow-canvas').getBoundingClientRect();
+            const rect = nodeElement.getBoundingClientRect();
+            
+            return {
+                x: rect.left - canvasRect.left,
+                y: rect.top - canvasRect.top,
+                width: rect.width,
+                height: rect.height
+            };
+        }
+        
+        function selectNode(nodeId) {
+            // Deselect all nodes
+            document.querySelectorAll('.node').forEach(node => {
+                node.classList.remove('selected');
+            });
+            
+            selectedNode = nodeId;
+            
+            if (nodeId) {
+                const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+                nodeElement.classList.add('selected');
+                showNodeProperties(nodeId);
+            } else {
+                document.getElementById('node-properties').innerHTML = `
+                    <div class="text-gray-500 text-center py-8">
+                        <i class="fas fa-info-circle text-2xl mb-3"></i>
+                        <p>Select a node to view and edit its properties</p>
+                    </div>
+                `;
+            }
+        }
+        
+        function showNodeProperties(nodeId) {
+            const node = nodes.find(n => n.id === nodeId);
+            if (!node) return;
+            
+            const properties = `
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Node Type</label>
+                        <p class="text-sm text-gray-900">${getNodeDisplayName(node.type)}</p>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Node ID</label>
+                        <p class="text-sm text-gray-500 font-mono">${node.id}</p>
+                    </div>
+                    
+                    ${getNodeSpecificProperties(node)}
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                        <span class="text-sm text-gray-600">${getNodeStatus(node)}</span>
+                    </div>
+                    
+                    <button onclick="deleteNode('${nodeId}')" class="w-full px-3 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors">
+                        <i class="fas fa-trash mr-2"></i>Delete Node
+                    </button>
+                </div>
+            `;
+            
+            document.getElementById('node-properties').innerHTML = properties;
+        }
+        
+        function getNodeSpecificProperties(node) {
+            switch (node.type) {
+                case 'ai-provider':
+                    return `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Provider</label>
+                            <select class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="openai">OpenAI</option>
+                                <option value="azure">Azure OpenAI</option>
+                                <option value="anthropic">Anthropic Claude</option>
+                                <option value="huggingface">Hugging Face</option>
+                                <option value="ollama">Ollama (Local)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Model</label>
+                            <input type="text" value="gpt-4" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">API Key</label>
+                            <input type="password" placeholder="Enter API key" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                
+                case 'text-splitter':
+                    return `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Chunk Size</label>
+                            <input type="number" value="800" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Overlap</label>
+                            <input type="number" value="50" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                
+                case 'condition':
+                    return `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Condition Type</label>
+                            <select class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="equals">Equals</option>
+                                <option value="contains">Contains</option>
+                                <option value="greater">Greater Than</option>
+                                <option value="less">Less Than</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Value</label>
+                            <input type="text" placeholder="Condition value" class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                
+                default:
+                    return `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                            <p class="text-sm text-gray-600">${getNodeDescription(node.type)}</p>
+                        </div>
+                    `;
+            }
+        }
+        
+        async function executeWorkflow() {
+            if (nodes.length === 0) {
+                logMessage('No nodes to execute. Add some nodes first.', 'error');
+                return;
+            }
+            
+            if (executionState.running) {
+                logMessage('Workflow is already running', 'warning');
+                return;
+            }
+            
+            executionState.running = true;
+            executionState.startTime = Date.now();
+            executionState.logs = [];
+            executionState.timeline = [];
+            
+            updateWorkflowStatus('Running', 'running');
+            logMessage('Starting workflow execution...', 'info');
+            
+            try {
+                await executeNodesInOrder();
+                logMessage('Workflow completed successfully!', 'success');
+                updateWorkflowStatus('Completed', 'success');
+            } catch (error) {
+                logMessage(`Workflow failed: ${error.message}`, 'error');
+                updateWorkflowStatus('Failed', 'error');
+            } finally {
+                executionState.running = false;
+                updateAnalytics();
+            }
+        }
+        
+        async function executeNodesInOrder() {
+            const startNodes = getStartNodes();
+            const executedNodes = new Set();
+            
+            for (const startNode of startNodes) {
+                await executeNodeRecursive(startNode, executedNodes);
+            }
+        }
+        
+        async function executeNodeRecursive(nodeId, executedNodes) {
+            if (executedNodes.has(nodeId)) return;
+            
+            const node = nodes.find(n => n.id === nodeId);
+            if (!node || executedNodes.has(nodeId)) return;
+            
+            executionState.currentNode = nodeId;
+            updateExecutionProgress(nodeId, 'running');
+            updateNodeStatus(nodeId, 'running');
+            
+            const startTime = Date.now();
+            logMessage(`Executing ${getNodeDisplayName(node.type)}`, 'info');
+            
+            try {
+                // Execute the node
+                const result = await executeNode(node);
+                
+                const duration = Date.now() - startTime;
+                executionState.timeline.push({
+                    nodeId: nodeId,
+                    nodeName: getNodeDisplayName(node.type),
+                    status: 'completed',
+                    duration: duration,
+                    timestamp: new Date().toISOString()
+                });
+                
+                executedNodes.add(nodeId);
+                updateExecutionProgress(nodeId, 'completed');
+                updateNodeStatus(nodeId, 'completed');
+                logMessage(`${getNodeDisplayName(node.type)} completed in ${duration}ms`, 'success');
+                
+                // Execute connected nodes
+                const connectedNodes = getConnectedNodes(nodeId);
+                for (const connectedNode of connectedNodes) {
+                    await executeNodeRecursive(connectedNode, executedNodes);
+                }
+                
+            } catch (error) {
+                const duration = Date.now() - startTime;
+                executionState.timeline.push({
+                    nodeId: nodeId,
+                    nodeName: getNodeDisplayName(node.type),
+                    status: 'error',
+                    duration: duration,
+                    error: error.message,
+                    timestamp: new Date().toISOString()
+                });
+                
+                updateExecutionProgress(nodeId, 'error');
+                updateNodeStatus(nodeId, 'error');
+                logMessage(`${getNodeDisplayName(node.type)} failed: ${error.message}`, 'error');
+                
+                throw error;
+            }
+        }
+        
+        async function executeNode(node) {
+            const data = node.data || {};
+            
+            switch (node.type) {
+                case 'pdf-reader':
+                    await simulateDelay(1000);
+                    return { text: 'Extracted text from PDF', pages: 5 };
+                
+                case 'docx-reader':
+                    await simulateDelay(800);
+                    return { text: 'Extracted text from DOCX', pages: 3 };
+                
+                case 'csv-parser':
+                    await simulateDelay(600);
+                    return { rows: 150, columns: 8 };
+                
+                case 'text-splitter':
+                    const chunkSize = parseInt(data.chunkSize) || 800;
+                    await simulateDelay(300);
+                    return { chunks: Math.ceil(1500 / chunkSize) };
+                
+                case 'rag-embedder':
+                    await simulateDelay(2000);
+                    return { embeddings: 25, dimensions: 1536 };
+                
+                case 'ai-provider':
+                    await simulateDelay(1500);
+                    return { response: 'AI generated response', tokens: 150 };
+                
+                case 'semantic-search':
+                    await simulateDelay(400);
+                    return { results: 5, similarity: 0.85 };
+                
+                case 'yolo-detector':
+                    await simulateDelay(800);
+                    return { objects: ['person', 'car'], confidence: 0.95 };
+                
+                case 'ocr-processor':
+                    await simulateDelay(1200);
+                    return { text: 'Extracted text from image', accuracy: 0.92 };
+                
+                case 'condition':
+                    const value = parseInt(data.value) || 0;
+                    const passed = value > 5;
+                    await simulateDelay(100);
+                    return { condition: passed, value: value };
+                
+                case 'loop':
+                    await simulateDelay(500);
+                    return { iterations: 10 };
+                
+                case 'response-generator':
+                    await simulateDelay(600);
+                    return { response: 'Final response generated', sources: 3 };
+                
+                default:
+                    await simulateDelay(300);
+                    return { success: true };
+            }
+        }
+        
+        function simulateDelay(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+        
+        function getStartNodes() {
+            return nodes.filter(node => 
+                !connections.some(conn => conn.to === node.id)
+            ).map(node => node.id);
+        }
+        
+        function getConnectedNodes(nodeId) {
+            return connections
+                .filter(conn => conn.from === nodeId)
+                .map(conn => conn.to);
+        }
+        
+        function updateNodeStatus(nodeId, status) {
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            if (nodeElement) {
+                nodeElement.classList.remove('running', 'executed', 'error');
+                nodeElement.classList.add(status);
+                
+                const progressIndicator = nodeElement.querySelector('.progress-indicator');
+                if (progressIndicator) {
+                    progressIndicator.style.width = status === 'completed' ? '100%' : 
+                                                   status === 'error' ? '0%' : '50%';
+                }
+            }
+        }
+        
+        function updateExecutionProgress(nodeId, status) {
+            updateExecutionTimeline();
+        }
+        
+        function updateExecutionTimeline() {
+            const timeline = document.getElementById('execution-timeline');
+            
+            if (executionState.timeline.length === 0) {
+                timeline.innerHTML = '<div class="text-sm text-gray-500 text-center py-4">No execution yet</div>';
+                return;
+            }
+            
+            timeline.innerHTML = executionState.timeline.map(step => `
+                <div class="execution-step ${step.status} mb-3">
+                    <div class="bg-white border rounded p-3">
+                        <div class="font-medium">${step.nodeName}</div>
+                        <div class="text-sm text-gray-600">${step.duration}ms</div>
+                        ${step.error ? `<div class="text-sm text-red-600">${step.error}</div>` : ''}
+                        <div class="text-xs text-gray-500">${new Date(step.timestamp).toLocaleTimeString()}</div>
+                    </div>
+                </div>
+            `).reverse().join('');
+        }
+        
+        function updateWorkflowStatus(status, className) {
+            const statusEl = document.getElementById('workflow-status');
+            const progressEl = document.getElementById('execution-progress');
+            
+            statusEl.textContent = status;
+            statusEl.className = `text-xs px-2 py-1 rounded-full ${getStatusClass(className)}`;
+            
+            if (status === 'Completed') {
+                progressEl.style.width = '100%';
+            } else if (status === 'Running') {
+                // Animate progress
+                let progress = 0;
+                const interval = setInterval(() => {
+                    if (!executionState.running) {
+                        clearInterval(interval);
+                        return;
+                    }
+                    progress = Math.min(progress + 5, 95);
+                    progressEl.style.width = `${progress}%`;
+                }, 500);
+            }
+        }
+        
+        function getStatusClass(status) {
+            switch (status) {
+                case 'running': return 'bg-yellow-200 text-yellow-800';
+                case 'success': return 'bg-green-200 text-green-800';
+                case 'error': return 'bg-red-200 text-red-800';
+                default: return 'bg-gray-200 text-gray-700';
+            }
+        }
+        
+        function logMessage(message, type = 'info') {
+            const logsEl = document.getElementById('execution-logs');
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry ${type}`;
+            logEntry.innerHTML = `
+                <span class="text-xs">[${new Date().toLocaleTimeString()}]</span>
+                ${message}
+            `;
+            
+            // Remove placeholder if exists
+            if (logsEl.children.length === 1 && logsEl.children[0].classList.contains('text-sm')) {
+                logsEl.innerHTML = '';
+            }
+            
+            logsEl.appendChild(logEntry);
+            logsEl.scrollTop = logsEl.scrollHeight;
+            
+            executionState.logs.push({ message, type, timestamp: new Date().toISOString() });
+        }
+        
+        function clearLogs() {
+            document.getElementById('execution-logs').innerHTML = `
+                <div class="text-sm text-gray-500 text-center py-4">
+                    <i class="fas fa-scroll text-2xl mb-2"></i>
+                    <p>No execution logs yet</p>
+                    <p class="text-xs">Execute a workflow to see logs here</p>
+                </div>
+            `;
+            executionState.logs = [];
+        }
+        
+        function updateAnalytics() {
+            const totalExecutions = executionState.logs.filter(log => log.message.includes('completed successfully')).length;
+            const errors = executionState.logs.filter(log => log.message.includes('failed')).length;
+            const avgTime = executionState.timeline.length > 0 ? 
+                Math.round(executionState.timeline.reduce((sum, step) => sum + step.duration, 0) / executionState.timeline.length) : 0;
+            
+            document.getElementById('total-executions').textContent = totalExecutions;
+            document.getElementById('success-rate').textContent = totalExecutions + errors > 0 ? 
+                Math.round((totalExecutions / (totalExecutions + errors)) * 100) + '%' : '100%';
+            document.getElementById('avg-execution-time').textContent = avgTime + 'ms';
+            document.getElementById('node-count').textContent = nodes.length;
+            
+            // Update node performance
+            const nodePerformance = document.getElementById('node-performance');
+            nodePerformance.innerHTML = executionState.timeline.map(step => `
+                <div class="flex justify-between items-center p-2 border-b">
+                    <span class="text-sm">${step.nodeName}</span>
+                    <span class="text-xs text-gray-600">${step.duration}ms</span>
+                </div>
+            `).join('');
+            
+            // Update execution history
+            const executionHistory = document.getElementById('execution-history');
+            executionHistory.innerHTML = executionState.timeline.slice(-5).map(step => `
+                <div class="flex justify-between items-center p-2 bg-gray-50 rounded mb-1">
+                    <div>
+                        <div class="text-sm">${step.nodeName}</div>
+                        <div class="text-xs text-gray-500">${new Date(step.timestamp).toLocaleString()}</div>
+                    </div>
+                    <span class="text-xs px-2 py-1 rounded ${step.status === 'completed' ? 'bg-green-200 text-green-800' : 'bg-red-200 text-red-800'}">
+                        ${step.status}
+                    </span>
+                </div>
+            `).reverse().join('');
+        }
+        
+        function switchTab(tabName) {
+            // Update tab buttons
+            document.querySelectorAll('.tab-button').forEach(button => {
+                button.classList.remove('border-blue-600', 'text-blue-600');
+                button.classList.add('text-gray-500');
+            });
+            
+            document.querySelector(`[data-tab="${tabName}"]`).classList.add('border-blue-600', 'text-blue-600');
+            document.querySelector(`[data-tab="${tabName}"]`).classList.remove('text-gray-500');
+            
+            // Update tab content
+            document.querySelectorAll('[id$="-panel"]').forEach(panel => {
+                panel.classList.add('hidden');
+            });
+            
+            document.getElementById(`${tabName}-panel`).classList.remove('hidden');
+        }
+        
+        function deleteNode(nodeId) {
+            // Remove node from array
+            nodes = nodes.filter(n => n.id !== nodeId);
+            
+            // Remove connections
+            connections = connections.filter(c => c.from !== nodeId && c.to !== nodeId);
+            
+            // Remove from DOM
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            if (nodeElement) {
+                nodeElement.remove();
+            }
+            
+            // Remove connection lines
+            document.querySelectorAll(`[data-connection-id]`).forEach(path => {
+                const connectionId = path.dataset.connectionId;
+                const connection = connections.find(c => c.id === connectionId);
+                if (!connection) {
+                    path.remove();
+                }
+            });
+            
+            selectNode(null);
+            updateAnalytics();
+            logMessage(`Deleted ${getNodeDisplayName(getNodeType(nodeId))} node`, 'info');
+        }
+        
+        function saveWorkflow() {
+            const workflow = {
+                nodes: nodes,
+                connections: connections,
+                timestamp: new Date().toISOString()
+            };
+            
+            localStorage.setItem('aiWorkflow', JSON.stringify(workflow));
+            logMessage('Workflow saved successfully', 'success');
+        }
+        
+        function clearWorkflow() {
+            if (confirm('Are you sure you want to clear the entire workflow?')) {
+                nodes = [];
+                connections = [];
+                selectedNode = null;
+                
+                // Clear DOM
+                document.querySelectorAll('.node').forEach(node => node.remove());
+                document.querySelectorAll('[data-connection-id]').forEach(path => path.remove());
+                
+                // Show welcome message
+                const canvas = document.getElementById('workflow-canvas');
+                canvas.querySelector('.absolute.inset-0.flex.items-center.justify-center').style.display = 'flex';
+                
+                selectNode(null);
+                clearLogs();
+                updateAnalytics();
+                logMessage('Workflow cleared', 'info');
+            }
+        }
+        
+        // Helper functions for node information
+        function getNodeDisplayName(nodeType) {
+            const names = {
+                'pdf-reader': 'PDF Reader',
+                'docx-reader': 'DOCX Reader',
+                'csv-parser': 'CSV Parser',
+                'text-splitter': 'Text Splitter',
+                'rag-embedder': 'RAG Embedder',
+                'ai-provider': 'AI Provider',
+                'semantic-search': 'Semantic Search',
+                'yolo-detector': 'YOLO Detector',
+                'ocr-processor': 'OCR Processor',
+                'condition': 'Condition',
+                'loop': 'Loop',
+                'merge': 'Merge',
+                'response-generator': 'Response Generator',
+                'document-viewer': 'Document Viewer',
+                'webhook': 'Webhook'
+            };
+            return names[nodeType] || nodeType;
+        }
+        
+        function getNodeDescription(nodeType) {
+            const descriptions = {
+                'pdf-reader': 'Extract text content from PDF files',
+                'docx-reader': 'Process Microsoft Word documents',
+                'csv-parser': 'Parse and validate CSV data',
+                'text-splitter': 'Split text into chunks for processing',
+                'rag-embedder': 'Generate vector embeddings for RAG',
+                'ai-provider': 'Call AI APIs (OpenAI, Claude, etc.)',
+                'semantic-search': 'Find relevant content using vectors',
+                'yolo-detector': 'Detect objects in images',
+                'ocr-processor': 'Extract text from images',
+                'condition': 'Branch workflow based on conditions',
+                'loop': 'Iterate over data collections',
+                'merge': 'Combine multiple data streams',
+                'response-generator': 'Generate final AI responses',
+                'document-viewer': 'Display documents and highlights',
+                'webhook': 'Send data to external endpoints'
+            };
+            return descriptions[nodeType] || 'Custom node';
+        }
+        
+        function getNodeIcon(nodeType) {
+            const icons = {
+                'pdf-reader': 'fas fa-file-pdf text-red-600',
+                'docx-reader': 'fas fa-file-word text-blue-600',
+                'csv-parser': 'fas fa-file-csv text-green-600',
+                'text-splitter': 'fas fa-cut text-purple-600',
+                'rag-embedder': 'fas fa-brain text-blue-600',
+                'ai-provider': 'fas fa-robot text-indigo-600',
+                'semantic-search': 'fas fa-search text-cyan-600',
+                'yolo-detector': 'fas fa-eye text-pink-600',
+                'ocr-processor': 'fas fa-font text-gray-600',
+                'condition': 'fas fa-code-branch text-orange-600',
+                'loop': 'fas fa-redo text-purple-600',
+                'merge': 'fas fa-compress text-gray-600',
+                'response-generator': 'fas fa-comment-alt text-green-600',
+                'document-viewer': 'fas fa-file-alt text-blue-600',
+                'webhook': 'fas fa-link text-purple-600'
+            };
+            return icons[nodeType] || 'fas fa-cube text-gray-600';
+        }
+        
+        function getNodeClass(nodeType) {
+            if (['condition', 'loop', 'merge'].includes(nodeType)) return 'condition-node';
+            if (['loop'].includes(nodeType)) return 'loop-node';
+            if (['rag-embedder', 'ai-provider', 'semantic-search'].includes(nodeType)) return 'ai-node';
+            if (['pdf-reader', 'docx-reader', 'csv-parser', 'text-splitter'].includes(nodeType)) return 'document-node';
+            if (['yolo-detector', 'ocr-processor'].includes(nodeType)) return 'vision-node';
+            return '';
+        }
+        
+        function getNodeInputs(nodeType) {
+            const inputMap = {
+                'pdf-reader': [],
+                'docx-reader': [],
+                'csv-parser': [],
+                'text-splitter': ['text'],
+                'rag-embedder': ['text'],
+                'ai-provider': ['prompt', 'context'],
+                'semantic-search': ['query', 'documents'],
+                'yolo-detector': ['image'],
+                'ocr-processor': ['image'],
+                'condition': ['data'],
+                'loop': ['data'],
+                'merge': ['input1', 'input2'],
+                'response-generator': ['question', 'context'],
+                'document-viewer': ['document'],
+                'webhook': ['data']
+            };
+            return inputMap[nodeType] || [];
+        }
+        
+        function getNodeOutputs(nodeType) {
+            const outputMap = {
+                'pdf-reader': ['text'],
+                'docx-reader': ['text'],
+                'csv-parser': ['data'],
+                'text-splitter': ['chunks'],
+                'rag-embedder': ['embeddings'],
+                'ai-provider': ['response'],
+                'semantic-search': ['results'],
+                'yolo-detector': ['objects'],
+                'ocr-processor': ['text'],
+                'condition': ['true', 'false'],
+                'loop': ['items'],
+                'merge': ['output'],
+                'response-generator': ['response', 'sources'],
+                'document-viewer': ['display'],
+                'webhook': ['result']
+            };
+            return outputMap[nodeType] || [];
+        }
+        
+        function getDefaultNodeData(nodeType) {
+            const dataMap = {
+                'text-splitter': { chunkSize: 800, overlap: 50 },
+                'condition': { type: 'equals', value: '' },
+                'ai-provider': { provider: 'openai', model: 'gpt-4', apiKey: '' }
+            };
+            return dataMap[nodeType] || {};
+        }
+        
+        function getNodeStatus(node) {
+            // This would be more sophisticated in a real implementation
+            const hasInputs = node.inputs.length > 0;
+            const hasOutputs = node.outputs.length > 0;
+            
+            if (!hasInputs && !hasOutputs) return 'Not configured';
+            if (!hasInputs) return 'Missing input';
+            if (!hasOutputs) return 'Missing output';
+            return 'Ready';
+        }
+        
+        function getNodeType(nodeId) {
+            const node = nodes.find(n => n.id === nodeId);
+            return node ? node.type : null;
+        }
+        
+        function generateId() {
+            return Math.random().toString(36).substr(2, 9);
+        }
+    </script>
+</body>
+</html>

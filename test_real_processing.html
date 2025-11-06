@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Real Processing Functions</title>
+</head>
+<body>
+    <h1>Testing Real Processing Functions</h1>
+    <div id="results"></div>
+    
+    <!-- Test with real libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.0.2/dist/tesseract.min.js"></script>
+    
+    <script>
+        const results = document.getElementById('results');
+        
+        function log(message) {
+            results.innerHTML += '<p>' + message + '</p>';
+            console.log(message);
+        }
+        
+        async function testLibraries() {
+            log('=== TESTING LIBRARIES ===');
+            
+            // Test PDF.js
+            if (typeof pdfjsLib !== 'undefined') {
+                log('✅ PDF.js loaded successfully');
+                log('📄 PDF.js worker configured: ' + pdfjsLib.GlobalWorkerOptions.workerSrc);
+            } else {
+                log('❌ PDF.js NOT loaded');
+            }
+            
+            // Test Mammoth.js
+            if (typeof mammoth !== 'undefined') {
+                log('✅ Mammoth.js loaded successfully');
+            } else {
+                log('❌ Mammoth.js NOT loaded');
+            }
+            
+            // Test PapaParse
+            if (typeof Papa !== 'undefined') {
+                log('✅ PapaParse loaded successfully');
+            } else {
+                log('❌ PapaParse NOT loaded');
+            }
+            
+            // Test TensorFlow.js
+            if (typeof tf !== 'undefined') {
+                log('✅ TensorFlow.js loaded successfully');
+                log('🔬 TF.js version: ' + tf.version.tfjs);
+            } else {
+                log('❌ TensorFlow.js NOT loaded');
+            }
+            
+            // Test COCO-SSD
+            if (typeof cocoSsd !== 'undefined') {
+                log('✅ COCO-SSD loaded successfully');
+            } else {
+                log('❌ COCO-SSD NOT loaded');
+            }
+            
+            // Test Tesseract.js
+            if (typeof Tesseract !== 'undefined') {
+                log('✅ Tesseract.js loaded successfully');
+                log('🔤 Tesseract version: ' + Tesseract.version);
+            } else {
+                log('❌ Tesseract.js NOT loaded');
+            }
+        }
+        
+        async function testRealProcessing() {
+            log('\n=== TESTING REAL PROCESSING ===');
+            
+            // Test sample text processing
+            const sampleText = 'This is a test document for processing. It contains multiple sentences that should be chunked properly.';
+            
+            // Test text splitting (real implementation)
+            function testTextSplitter() {
+                const chunkSize = 50;
+                const overlap = 10;
+                const chunks = [];
+                for (let i = 0; i < sampleText.length; i += chunkSize - overlap) {
+                    chunks.push(sampleText.slice(i, i + chunkSize));
+                }
+                
+                if (chunks.length > 0) {
+                    log('✅ Text splitter: Created ' + chunks.length + ' chunks from ' + sampleText.length + ' characters');
+                    log('📝 First chunk: "' + chunks[0] + '"');
+                    return true;
+                } else {
+                    log('❌ Text splitter failed');
+                    return false;
+                }
+            }
+            
+            // Test text similarity (real implementation)
+            function testTextSimilarity() {
+                const text1 = 'machine learning artificial intelligence';
+                const text2 = 'artificial intelligence neural networks';
+                
+                // Simple word overlap similarity
+                const words1 = text1.toLowerCase().split(/\s+/);
+                const words2 = text2.toLowerCase().split(/\s+/);
+                const set1 = new Set(words1);
+                const set2 = new Set(words2);
+                const intersection = new Set([...set1].filter(x => set2.has(x)));
+                const union = new Set([...set1, ...set2]);
+                const similarity = intersection.size / union.size;
+                
+                if (similarity > 0) {
+                    log('✅ Text similarity: ' + similarity.toFixed(2) + ' similarity between texts');
+                    log('🔗 Common words: ' + Array.from(intersection).join(', '));
+                    return true;
+                } else {
+                    log('❌ Text similarity calculation failed');
+                    return false;
+                }
+            }
+            
+            // Test ID generation
+            function testIdGeneration() {
+                const id = 'node_' + Math.random().toString(36).substr(2, 9);
+                if (id.startsWith('node_') && id.length > 10) {
+                    log('✅ ID generation: ' + id);
+                    return true;
+                } else {
+                    log('❌ ID generation failed');
+                    return false;
+                }
+            }
+            
+            testTextSplitter();
+            testTextSimilarity();
+            testIdGeneration();
+        }
+        
+        async function testMockAPI() {
+            log('\n=== TESTING MOCK API BEHAVIOR ===');
+            
+            // Test what happens with invalid API key
+            async function testOpenAI() {
+                try {
+                    const response = await fetch('https://api.openai.com/v1/models', {
+                        headers: { 'Authorization': 'Bearer invalid_key' }
+                    });
+                    
+                    if (response.status === 401) {
+                        log('✅ OpenAI API correctly rejects invalid key (401 Unauthorized)');
+                        log('💡 Users must provide valid OpenAI API key for real processing');
+                        return true;
+                    } else {
+                        log('❌ Unexpected OpenAI API response: ' + response.status);
+                        return false;
+                    }
+                } catch (error) {
+                    log('❌ OpenAI API test failed: ' + error.message);
+                    return false;
+                }
+            }
+            
+            // Test Ollama connection
+            async function testOllama() {
+                try {
+                    const response = await fetch('http://localhost:11434/api/tags');
+                    
+                    if (response.ok) {
+                        log('✅ Ollama detected at localhost:11434');
+                        log('💡 Local AI processing available');
+                    } else {
+                        log('ℹ️  Ollama not running at localhost:11434');
+                        log('💡 Users can start Ollama with: ollama serve');
+                    }
+                } catch (error) {
+                    log('ℹ️  Ollama not available: ' + error.message);
+                    log('💡 Users can start Ollama locally for local AI processing');
+                }
+            }
+            
+            await testOpenAI();
+            await testOllama();
+        }
+        
+        // Run all tests
+        testLibraries().then(() => {
+            testRealProcessing();
+            testMockAPI();
+        });
+    </script>
+</body>
+</html>

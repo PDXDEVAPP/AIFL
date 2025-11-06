@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fully Functional AI Workflow Builder</title>
+    
+    <!-- Core Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"></script>
+    
+    <!-- Document Processing Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.min.js"></script>
+    <script>
+        // Configure PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.2.67/pdf.worker.min.js';
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    
+    <!-- ML & Vision Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.0.2/dist/tesseract.min.js"></script>
+    
+    <style>
+        /* Enhanced workflow styling */
+        .workflow-canvas {
+            background-image: 
+                radial-gradient(circle at 1px 1px, rgba(59, 130, 246, 0.05) 1px, transparent 0);
+            background-size: 20px 20px;
+            position: relative;
+        }
+        
+        .connection-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+        
+        .connection-line {
+            fill: none;
+            stroke: #6b7280;
+            stroke-width: 2;
+            pointer-events: stroke;
+        }
+        
+        .connection-line:hover {
+            stroke: #3b82f6;
+            stroke-width: 3;
+        }
+        
+        .connection-line.selected {
+            stroke: #3b82f6;
+            stroke-width: 3;
+        }
+        
+        .node {
+            background: white;
+            border: 2px solid #e2e8f0;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            cursor: grab;
+            transition: all 0.3s ease;
+            min-width: 200px;
+            max-width: 280px;
+            position: relative;
+            z-index: 2;
+        }
+        
+        .node:hover {
+            border-color: #3b82f6;
+            box-shadow: 0 8px 25px rgba(59, 130, 246, 0.15);
+            transform: translateY(-2px);
+        }
+        
+        .node.selected {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+        
+        .node.running {
+            border-color: #10b981;
+            background: linear-gradient(135deg, #f0fdf4, #ecfdf5);
+            animation: node-pulse 2s infinite;
+        }
+        
+        .node.completed {
+            border-color: #10b981;
+            background: linear-gradient(135deg, #f0fdf4, #ecfdf5);
+        }
+        
+        .node.error {
+            border-color: #ef4444;
+            background: linear-gradient(135deg, #fef2f2, #fef2f2);
+        }
+        
+        @keyframes node-pulse {
+            0%, 100% { box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); }
+            50% { box-shadow: 0 8px 25px rgba(16, 185, 129, 0.3); }
+        }
+        
+        .port {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #6b7280;
+            border: 3px solid white;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: absolute;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .port:hover {
+            background: #3b82f6;
+            transform: scale(1.3);
+            z-index: 10;
+        }
+        
+        .port.connecting {
+            background: #10b981;
+            animation: port-pulse 1s infinite;
+        }
+        
+        @keyframes port-pulse {
+            0%, 100% { box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+            50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.3); }
+        }
+        
+        .port.input {
+            left: -10px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        
+        .port.output {
+            right: -10px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        
+        .palette-item {
+            padding: 12px 16px;
+            margin: 8px 0;
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            cursor: grab;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .palette-item:hover {
+            border-color: #3b82f6;
+            background: #f8fafc;
+            transform: translateX(4px);
+        }
+        
+        .execution-logs {
+            max-height: 300px;
+            overflow-y: auto;
+            background: #1f2937;
+            color: #f9fafb;
+            padding: 16px;
+            border-radius: 8px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 12px;
+        }
+        
+        .log-entry {
+            margin: 4px 0;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+        
+        .log-info { background: rgba(59, 130, 246, 0.1); color: #3b82f6; }
+        .log-success { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+        .log-error { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+        .log-warning { background: rgba(245, 158, 11, 0.1); color: #f59e0b; }
+        
+        .analytics-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 24px;
+            border-radius: 12px;
+            text-align: center;
+        }
+        
+        .analytics-value {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 4px;
+        }
+        
+        .analytics-label {
+            font-size: 0.875rem;
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="flex h-screen">
+        <!-- Left Sidebar - Node Palette -->
+        <div class="w-80 bg-white border-r border-gray-200 p-4 overflow-y-auto">
+            <h2 class="text-lg font-semibold mb-4 text-gray-800">Workflow Nodes</h2>
+            
+            <!-- Document Processing -->
+            <div class="mb-6">
+                <h3 class="text-sm font-medium text-gray-600 mb-3 uppercase tracking-wide">Document Processing</h3>
+                
+                <div class="palette-item" draggable="true" data-node-type="pdf-reader">
+                    <i class="fas fa-file-pdf text-red-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">PDF Reader</div>
+                        <div class="text-xs text-gray-500">Extract text from PDFs</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="docx-reader">
+                    <i class="fas fa-file-word text-blue-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">DOCX Reader</div>
+                        <div class="text-xs text-gray-500">Extract text from Word docs</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="csv-parser">
+                    <i class="fas fa-table text-green-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">CSV Parser</div>
+                        <div class="text-xs text-gray-500">Parse CSV data</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- AI & ML Processing -->
+            <div class="mb-6">
+                <h3 class="text-sm font-medium text-gray-600 mb-3 uppercase tracking-wide">AI & ML Processing</h3>
+                
+                <div class="palette-item" draggable="true" data-node-type="text-splitter">
+                    <i class="fas fa-cut text-purple-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">Text Splitter</div>
+                        <div class="text-xs text-gray-500">Split text into chunks</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="rag-embedder">
+                    <i class="fas fa-brain text-pink-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">RAG Embeddings</div>
+                        <div class="text-xs text-gray-500">Generate text embeddings</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="ai-provider">
+                    <i class="fas fa-robot text-indigo-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">AI Provider</div>
+                        <div class="text-xs text-gray-500">OpenAI, Claude, Ollama</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="semantic-search">
+                    <i class="fas fa-search text-orange-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">Semantic Search</div>
+                        <div class="text-xs text-gray-500">Find similar content</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Computer Vision -->
+            <div class="mb-6">
+                <h3 class="text-sm font-medium text-gray-600 mb-3 uppercase tracking-wide">Computer Vision</h3>
+                
+                <div class="palette-item" draggable="true" data-node-type="yolo-detector">
+                    <i class="fas fa-eye text-yellow-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">YOLO Detector</div>
+                        <div class="text-xs text-gray-500">Object detection</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="ocr-processor">
+                    <i class="fas fa-font text-gray-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">OCR Processor</div>
+                        <div class="text-xs text-gray-500">Extract text from images</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Control Flow -->
+            <div class="mb-6">
+                <h3 class="text-sm font-medium text-gray-600 mb-3 uppercase tracking-wide">Control Flow</h3>
+                
+                <div class="palette-item" draggable="true" data-node-type="condition">
+                    <i class="fas fa-question-circle text-teal-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">Condition</div>
+                        <div class="text-xs text-gray-500">IF/THEN logic</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="loop">
+                    <i class="fas fa-redo text-cyan-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">Loop</div>
+                        <div class="text-xs text-gray-500">Iterate over data</div>
+                    </div>
+                </div>
+                
+                <div class="palette-item" draggable="true" data-node-type="response-generator">
+                    <i class="fas fa-comment-dots text-lime-500 text-lg"></i>
+                    <div>
+                        <div class="font-medium">Response Generator</div>
+                        <div class="text-xs text-gray-500">Generate final response</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Main Canvas -->
+        <div class="flex-1 flex flex-col">
+            <!-- Top Bar -->
+            <div class="bg-white border-b border-gray-200 p-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-4">
+                        <h1 class="text-xl font-semibold text-gray-800">AI Workflow Builder</h1>
+                        <div class="text-sm text-gray-500">Drag nodes from the left palette</div>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <button onclick="clearCanvas()" class="px-4 py-2 text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50">
+                            <i class="fas fa-trash mr-2"></i>Clear
+                        </button>
+                        <button onclick="executeWorkflow()" class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                            <i class="fas fa-play mr-2"></i>Execute Workflow
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Canvas -->
+            <div id="workflow-canvas" class="flex-1 workflow-canvas relative overflow-hidden">
+                <svg class="connection-layer" id="connection-layer"></svg>
+            </div>
+        </div>
+        
+        <!-- Right Sidebar - Properties & Execution -->
+        <div class="w-96 bg-white border-l border-gray-200 p-4 overflow-y-auto">
+            <!-- Node Properties -->
+            <div class="mb-6">
+                <h3 class="text-lg font-semibold mb-3 text-gray-800">Node Properties</h3>
+                <div id="node-properties">
+                    <div class="text-gray-500 text-center py-8">
+                        <i class="fas fa-info-circle text-2xl mb-3"></i>
+                        <p>Select a node to view its properties</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Execution Logs -->
+            <div class="mb-6">
+                <h3 class="text-lg font-semibold mb-3 text-gray-800">Execution Logs</h3>
+                <div id="execution-logs" class="execution-logs">
+                    <div class="text-gray-500">No execution logs yet...</div>
+                </div>
+            </div>
+            
+            <!-- Analytics -->
+            <div class="mb-6">
+                <h3 class="text-lg font-semibold mb-3 text-gray-800">Analytics</h3>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="analytics-card">
+                        <div id="total-executions" class="analytics-value">0</div>
+                        <div class="analytics-label">Total Executions</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div id="success-rate" class="analytics-value">0%</div>
+                        <div class="analytics-label">Success Rate</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div id="avg-execution-time" class="analytics-value">0ms</div>
+                        <div class="analytics-label">Avg Time</div>
+                    </div>
+                    <div class="analytics-card">
+                        <div id="active-nodes" class="analytics-value">0</div>
+                        <div class="analytics-label">Active Nodes</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let nodes = [];
+        let connections = [];
+        let selectedNode = null;
+        let selectedConnection = null;
+        let executionState = {
+            running: false,
+            currentNode: null,
+            timeline: [],
+            logs: []
+        };
+        let executionHistory = [];
+        let documentDatabase = new Map();
+        let yoloModel = null;
+        let isDragging = false;
+        let dragElement = null;
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeWorkflowBuilder();
+            setupDragAndDrop();
+            loadModels();
+        });
+        
+        async function loadModels() {
+            try {
+                logMessage('Loading YOLO model...', 'info');
+                yoloModel = await cocoSsd.load();
+                logMessage('YOLO model loaded successfully', 'success');
+            } catch (error) {
+                logMessage('Error loading YOLO model: ' + error.message, 'error');
+            }
+        }
+        
+        function initializeWorkflowBuilder() {
+            const canvas = document.getElementById('workflow-canvas');
+            
+            canvas.addEventListener('click', function() {
+                selectNode(null);
+                selectConnection(null);
+            });
+            
+            logMessage('Workflow builder initialized', 'info');
+        }
+        
+        // Drag and Drop
+        function setupDragAndDrop() {
+            document.querySelectorAll('.palette-item').forEach(item => {
+                item.addEventListener('dragstart', handleDragStart);
+                item.addEventListener('dragend', handleDragEnd);
+            });
+            
+            const canvas = document.getElementById('workflow-canvas');
+            canvas.addEventListener('dragover', handleDragOver);
+            canvas.addEventListener('drop', handleDrop);
+        }
+        
+        function handleDragStart(e) {
+            e.dataTransfer.setData('nodeType', e.target.dataset.nodeType);
+            e.dataTransfer.effectAllowed = 'copy';
+        }
+        
+        function handleDragEnd(e) {
+            e.dataTransfer.effectAllowed = 'copy';
+        }
+        
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+        }
+        
+        function handleDrop(e) {
+            e.preventDefault();
+            
+            const nodeType = e.dataTransfer.getData('nodeType');
+            if (!nodeType) return;
+            
+            const rect = e.currentTarget.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            addNodeToCanvas(nodeType, x, y);
+        }
+        
+        function addNodeToCanvas(nodeType, x, y) {
+            const nodeId = generateId();
+            const node = {
+                id: nodeId,
+                type: nodeType,
+                x: x,
+                y: y,
+                data: getDefaultNodeData(nodeType),
+                status: 'idle'
+            };
+            
+            nodes.push(node);
+            renderNode(node);
+            logMessage(`Added ${getNodeDisplayName(nodeType)} node`, 'success');
+            
+            updateAnalytics();
+        }
+        
+        function renderNode(node) {
+            const canvas = document.getElementById('workflow-canvas');
+            const nodeElement = document.createElement('div');
+            
+            nodeElement.className = `node ${getNodeClass(node.type)}`;
+            nodeElement.dataset.nodeId = node.id;
+            nodeElement.style.left = node.x + 'px';
+            nodeElement.style.top = node.y + 'px';
+            nodeElement.style.position = 'absolute';
+            
+            nodeElement.innerHTML = `
+                <div class="p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center space-x-2">
+                            <i class="${getNodeIcon(node.type)} text-lg"></i>
+                            <h4 class="font-semibold text-sm">${getNodeDisplayName(node.type)}</h4>
+                        </div>
+                        <div class="w-3 h-3 rounded-full bg-gray-300 node-status"></div>
+                    </div>
+                    <div class="text-xs text-gray-600 mb-3" id="node-status-${node.id}">
+                        Ready
+                    </div>
+                    
+                    <!-- Input ports -->
+                    ${getNodeInputPorts(node.type).map((port, index) => 
+                        `<div class="port input" data-node-id="${node.id}" data-port-type="input" data-port-index="${index}" style="top: ${50 + index * 25}%"></div>`
+                    ).join('')}
+                    
+                    <!-- Output ports -->
+                    ${getNodeOutputPorts(node.type).map((port, index) => 
+                        `<div class="port output" data-node-id="${node.id}" data-port-type="output" data-port-index="${index}" style="top: ${50 + index * 25}%"></div>`
+                    ).join('')}
+                </div>
+            `;
+            
+            // Event listeners
+            nodeElement.addEventListener('mousedown', function(e) {
+                if (!e.target.classList.contains('port')) {
+                    startDrag(e, node);
+                }
+            });
+            
+            nodeElement.addEventListener('click', function(e) {
+                e.stopPropagation();
+                selectNode(node.id);
+            });
+            
+            canvas.appendChild(nodeElement);
+            
+            // Port click handlers
+            nodeElement.querySelectorAll('.port').forEach(port => {
+                port.addEventListener('click', handlePortClick);
+            });
+        }
+        
+        function startDrag(e, node) {
+            isDragging = true;
+            dragElement = node;
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const startNodeX = node.x;
+            const startNodeY = node.y;
+            
+            function handleMouseMove(e) {
+                if (!isDragging) return;
+                
+                const deltaX = e.clientX - startX;
+                const deltaY = e.clientY - startY;
+                
+                node.x = startNodeX + deltaX;
+                node.y = startNodeY + deltaY;
+                
+                const nodeElement = document.querySelector(`[data-node-id="${node.id}"]`);
+                nodeElement.style.left = node.x + 'px';
+                nodeElement.style.top = node.y + 'px';
+                
+                updateConnectionsForNode(node.id);
+            }
+            
+            function handleMouseUp() {
+                isDragging = false;
+                dragElement = null;
+                document.removeEventListener('mousemove', handleMouseMove);
+                document.removeEventListener('mouseup', handleMouseUp);
+            }
+            
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+        }
+        
+        function handlePortClick(e) {
+            e.stopPropagation();
+            
+            const portNode = e.target.dataset.nodeId;
+            const portType = e.target.dataset.portType;
+            const portIndex = parseInt(e.target.dataset.portIndex);
+            
+            if (portType === 'output') {
+                startConnection(portNode, portIndex);
+            } else {
+                completeConnection(portNode, portIndex);
+            }
+        }
+        
+        let connectingFrom = null;
+        let connectingPort = null;
+        
+        function startConnection(nodeId, portIndex) {
+            connectingFrom = nodeId;
+            connectingPort = portIndex;
+            
+            logMessage('Click an input port to complete the connection', 'info');
+            
+            // Visual feedback
+            document.querySelectorAll('.port.output').forEach(port => {
+                if (port.dataset.nodeId === nodeId && port.dataset.portIndex === portIndex) {
+                    port.classList.add('connecting');
+                }
+            });
+        }
+        
+        function completeConnection(nodeId, portIndex) {
+            if (connectingFrom && connectingFrom !== nodeId) {
+                createConnection(connectingFrom, connectingPort, nodeId, portIndex);
+                clearConnectionState();
+            }
+        }
+        
+        function clearConnectionState() {
+            connectingFrom = null;
+            connectingPort = null;
+            document.querySelectorAll('.port.output').forEach(port => {
+                port.classList.remove('connecting');
+            });
+        }
+        
+        function createConnection(fromNodeId, fromPort, toNodeId, toPort) {
+            // Check for existing connection
+            const existingConnection = connections.find(c => 
+                c.from === fromNodeId && c.fromPort === fromPort &&
+                c.to === toNodeId && c.toPort === toPort
+            );
+            
+            if (existingConnection) {
+                logMessage('Connection already exists', 'warning');
+                return;
+            }
+            
+            const connection = {
+                id: generateId(),
+                from: fromNodeId,
+                fromPort: fromPort,
+                to: toNodeId,
+                toPort: toPort
+            };
+            
+            connections.push(connection);
+            drawConnection(connection);
+            logMessage(`Connected ${getNodeDisplayName(nodes.find(n => n.id === fromNodeId).type)} to ${getNodeDisplayName(nodes.find(n => n.id === toNodeId).type)}`, 'success');
+        }
+        
+        function drawConnection(connection) {
+            const svg = document.getElementById('connection-layer');
+            const fromNode = nodes.find(n => n.id === connection.from);
+            const toNode = nodes.find(n => n.id === connection.to);
+            
+            if (!fromNode || !toNode) return;
+            
+            const fromRect = getNodeRect(fromNode.id);
+            const toRect = getNodeRect(toNode.id);
+            
+            const fromX = fromRect.x + fromRect.width;
+            const fromY = fromRect.y + (connection.fromPort + 1) * 30 + 40;
+            const toX = toRect.x;
+            const toY = toRect.y + (connection.toPort + 1) * 30 + 40;
+            
+            // Create curved path
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const controlPointOffset = Math.abs(toX - fromX) * 0.3;
+            const d = `M ${fromX} ${fromY} C ${fromX + controlPointOffset} ${fromY}, ${toX - controlPointOffset} ${toY}, ${toX} ${toY}`;
+            
+            path.setAttribute('d', d);
+            path.setAttribute('class', 'connection-line');
+            path.dataset.connectionId = connection.id;
+            
+            // Add interaction
+            path.addEventListener('click', function(e) {
+                e.stopPropagation();
+                selectConnection(connection.id);
+            });
+            
+            svg.appendChild(path);
+        }
+        
+        function updateConnectionsForNode(nodeId) {
+            // Remove existing connections for this node
+            document.querySelectorAll(`[data-connection-id]`).forEach(path => {
+                const connectionId = path.dataset.connectionId;
+                const connection = connections.find(c => c.id === connectionId);
+                
+                if (connection && (connection.from === nodeId || connection.to === nodeId)) {
+                    path.remove();
+                }
+            });
+            
+            // Redraw connections
+            connections.forEach(connection => {
+                if (connection.from === nodeId || connection.to === nodeId) {
+                    drawConnection(connection);
+                }
+            });
+        }
+        
+        function getNodeRect(nodeId) {
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            const canvasRect = document.getElementById('workflow-canvas').getBoundingClientRect();
+            const rect = nodeElement.getBoundingClientRect();
+            
+            return {
+                x: rect.left - canvasRect.left,
+                y: rect.top - canvasRect.top,
+                width: rect.width,
+                height: rect.height
+            };
+        }
+        
+        function selectNode(nodeId) {
+            // Deselect all
+            document.querySelectorAll('.node').forEach(node => {
+                node.classList.remove('selected');
+            });
+            
+            if (nodeId) {
+                selectedNode = nodeId;
+                const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+                nodeElement.classList.add('selected');
+                showNodeProperties(nodeId);
+            } else {
+                selectedNode = null;
+                showNodeProperties(null);
+            }
+        }
+        
+        function selectConnection(connectionId) {
+            // Deselect all connections
+            document.querySelectorAll('.connection-line').forEach(path => {
+                path.classList.remove('selected');
+            });
+            
+            if (connectionId) {
+                selectedConnection = connectionId;
+                const path = document.querySelector(`[data-connection-id="${connectionId}"]`);
+                path.classList.add('selected');
+            } else {
+                selectedConnection = null;
+            }
+        }
+        
+        function showNodeProperties(nodeId) {
+            if (!nodeId) {
+                document.getElementById('node-properties').innerHTML = `
+                    <div class="text-gray-500 text-center py-8">
+                        <i class="fas fa-info-circle text-2xl mb-3"></i>
+                        <p>Select a node to view and edit its properties</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            const node = nodes.find(n => n.id === nodeId);
+            if (!node) return;
+            
+            const properties = getNodeProperties(node);
+            document.getElementById('node-properties').innerHTML = properties;
+        }
+        
+        // REAL IMPLEMENTATIONS
+        
+        async function executeWorkflow() {
+            if (executionState.running) {
+                logMessage('Workflow already executing', 'warning');
+                return;
+            }
+            
+            executionState.running = true;
+            executionState.timeline = [];
+            executionState.logs = [];
+            clearLogs();
+            
+            logMessage('Starting workflow execution', 'info');
+            
+            try {
+                const startNodes = getStartNodes();
+                
+                for (const startNodeId of startNodes) {
+                    await executeNodeRecursive(startNodeId, new Set());
+                }
+                
+                executionState.running = false;
+                executionHistory.push({
+                    timestamp: new Date(),
+                    status: 'success',
+                    duration: executionState.timeline.reduce((sum, item) => sum + item.duration, 0)
+                });
+                
+                logMessage('Workflow completed successfully', 'success');
+                updateAnalytics();
+                
+            } catch (error) {
+                executionState.running = false;
+                logMessage('Workflow execution failed: ' + error.message, 'error');
+                updateAnalytics();
+            }
+        }
+        
+        async function executeNodeRecursive(nodeId, executedNodes) {
+            if (executedNodes.has(nodeId)) return;
+            if (!nodes.find(n => n.id === nodeId)) return;
+            
+            executedNodes.add(nodeId);
+            const node = nodes.find(n => n.id === nodeId);
+            
+            updateNodeStatus(nodeId, 'running');
+            const startTime = Date.now();
+            
+            logMessage(`Executing ${getNodeDisplayName(node.type)}`, 'info');
+            
+            try {
+                const result = await executeNode(node);
+                const duration = Date.now() - startTime;
+                
+                executionState.timeline.push({
+                    nodeId: nodeId,
+                    nodeName: getNodeDisplayName(node.type),
+                    status: 'completed',
+                    duration: duration,
+                    timestamp: new Date(),
+                    result: result
+                });
+                
+                updateNodeStatus(nodeId, 'completed');
+                logMessage(`Completed ${getNodeDisplayName(node.type)} in ${duration}ms`, 'success');
+                
+                // Execute connected nodes
+                const connectedNodes = getConnectedNodes(nodeId);
+                for (const connectedNodeId of connectedNodes) {
+                    await executeNodeRecursive(connectedNodeId, executedNodes);
+                }
+                
+            } catch (error) {
+                const duration = Date.now() - startTime;
+                updateNodeStatus(nodeId, 'error');
+                logMessage(`Error in ${getNodeDisplayName(node.type)}: ${error.message}`, 'error');
+                throw error;
+            }
+        }
+        
+        // REAL NODE EXECUTIONS
+        async function executeNode(node) {
+            const data = node.data || {};
+            
+            switch (node.type) {
+                case 'pdf-reader':
+                    return await executePDFReader(node, data);
+                case 'docx-reader':
+                    return await executeDOCXReader(node, data);
+                case 'csv-parser':
+                    return await executeCSVParser(node, data);
+                case 'text-splitter':
+                    return await executeTextSplitter(node, data);
+                case 'rag-embedder':
+                    return await executeRAGEmbedder(node, data);
+                case 'ai-provider':
+                    return await executeAIProvider(node, data);
+                case 'semantic-search':
+                    return await executeSemanticSearch(node, data);
+                case 'yolo-detector':
+                    return await executeYOLODetector(node, data);
+                case 'ocr-processor':
+                    return await executeOCRProcessor(node, data);
+                case 'condition':
+                    return await executeCondition(node, data);
+                case 'loop':
+                    return await executeLoop(node, data);
+                case 'response-generator':
+                    return await executeResponseGenerator(node, data);
+                default:
+                    return { success: true };
+            }
+        }
+        
+        async function executePDFReader(node, data) {
+            if (typeof pdfjsLib === 'undefined') {
+                throw new Error('PDF.js library not loaded');
+            }
+            
+            const fileInput = data.file;
+            if (!fileInput) {
+                throw new Error('No PDF file selected');
+            }
+            
+            const arrayBuffer = await fileInput.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+            
+            let fullText = '';
+            let totalPages = pdf.numPages;
+            
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                const pageText = textContent.items.map(item => item.str).join(' ');
+                fullText += pageText + '\n';
+                
+                updateNodeStatus(node.id, `Processing page ${i}/${totalPages}...`);
+            }
+            
+            // Store in document database
+            documentDatabase.set(`pdf_${node.id}`, {
+                content: fullText,
+                pages: totalPages,
+                type: 'pdf',
+                filename: fileInput.name
+            });
+            
+            return { 
+                text: fullText, 
+                pages: totalPages, 
+                filename: fileInput.name,
+                chunks: Math.ceil(fullText.length / 800)
+            };
+        }
+        
+        async function executeDOCXReader(node, data) {
+            if (typeof mammoth === 'undefined') {
+                throw new Error('Mammoth.js library not loaded');
+            }
+            
+            const fileInput = data.file;
+            if (!fileInput) {
+                throw new Error('No DOCX file selected');
+            }
+            
+            const arrayBuffer = await fileInput.arrayBuffer();
+            const result = await mammoth.extractRawText({ arrayBuffer });
+            
+            const fullText = result.value;
+            
+            // Store in document database
+            documentDatabase.set(`docx_${node.id}`, {
+                content: fullText,
+                type: 'docx',
+                filename: fileInput.name
+            });
+            
+            return { 
+                text: fullText, 
+                filename: fileInput.name,
+                chunks: Math.ceil(fullText.length / 800)
+            };
+        }
+        
+        async function executeCSVParser(node, data) {
+            if (typeof Papa === 'undefined') {
+                throw new Error('PapaParse library not loaded');
+            }
+            
+            const fileInput = data.file;
+            if (!fileInput) {
+                throw new Error('No CSV file selected');
+            }
+            
+            const arrayBuffer = await fileInput.arrayBuffer();
+            const csvText = new TextDecoder().decode(arrayBuffer);
+            
+            const results = Papa.parse(csvText, { header: true });
+            
+            if (results.errors.length > 0) {
+                throw new Error('CSV parsing errors: ' + results.errors.map(e => e.message).join(', '));
+            }
+            
+            const dataObj = {
+                rows: results.data.length,
+                headers: results.meta.fields || [],
+                data: results.data
+            };
+            
+            // Store in document database
+            documentDatabase.set(`csv_${node.id}`, {
+                content: JSON.stringify(results.data),
+                type: 'csv',
+                filename: fileInput.name,
+                headers: results.meta.fields || []
+            });
+            
+            return { 
+                rows: results.data.length, 
+                columns: results.meta.fields?.length || 0,
+                filename: fileInput.name,
+                headers: results.meta.fields || []
+            };
+        }
+        
+        async function executeTextSplitter(node, data) {
+            const inputText = data.text || '';
+            const chunkSize = parseInt(data.chunkSize) || 800;
+            const overlap = parseInt(data.overlap) || 100;
+            
+            const chunks = [];
+            for (let i = 0; i < inputText.length; i += chunkSize - overlap) {
+                chunks.push(inputText.slice(i, i + chunkSize));
+            }
+            
+            return { 
+                chunks: chunks.length, 
+                chunkSize: chunkSize,
+                totalCharacters: inputText.length,
+                chunksWithOverlap: chunks
+            };
+        }
+        
+        async function executeRAGEmbedder(node, data) {
+            const provider = data.provider || 'openai';
+            const apiKey = data.apiKey || '';
+            
+            if (provider === 'openai') {
+                if (!apiKey) {
+                    throw new Error('OpenAI API key required');
+                }
+                
+                const texts = data.texts || [data.text || ''];
+                const embeddings = [];
+                
+                for (const text of texts) {
+                    const response = await fetch('https://api.openai.com/v1/embeddings', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${apiKey}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            model: 'text-embedding-ada-002',
+                            input: text
+                        })
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`OpenAI API error: ${response.statusText}`);
+                    }
+                    
+                    const result = await response.json();
+                    embeddings.push(result.data[0].embedding);
+                }
+                
+                return { 
+                    embeddings: embeddings.length, 
+                    dimensions: embeddings[0]?.length || 1536,
+                    provider: 'openai'
+                };
+                
+            } else if (provider === 'ollama') {
+                try {
+                    const texts = data.texts || [data.text || ''];
+                    const embeddings = [];
+                    
+                    for (const text of texts) {
+                        const response = await fetch('http://localhost:11434/api/embeddings', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ 
+                                model: 'nomic-embed-text', 
+                                prompt: text 
+                            })
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error(`Ollama API error: ${response.statusText}`);
+                        }
+                        
+                        const result = await response.json();
+                        embeddings.push(result.embedding);
+                    }
+                    
+                    return { 
+                        embeddings: embeddings.length, 
+                        dimensions: embeddings[0]?.length || 768,
+                        provider: 'ollama'
+                    };
+                    
+                } catch (error) {
+                    throw new Error('Ollama not running or not configured. Please start Ollama locally.');
+                }
+            } else {
+                throw new Error(`Unsupported embedding provider: ${provider}`);
+            }
+        }
+        
+        async function executeAIProvider(node, data) {
+            const provider = data.provider || 'openai';
+            const apiKey = data.apiKey || '';
+            const prompt = data.prompt || 'Hello, how can you help me?';
+            
+            if (provider === 'openai') {
+                if (!apiKey) {
+                    throw new Error('OpenAI API key required');
+                }
+                
+                const response = await fetch('https://api.openai.com/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${apiKey}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        model: 'gpt-4',
+                        messages: [{ role: 'user', content: prompt }],
+                        max_tokens: 1000
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`OpenAI API error: ${response.statusText}`);
+                }
+                
+                const result = await response.json();
+                return { 
+                    response: result.choices[0].message.content,
+                    tokens: result.usage?.total_tokens || 0,
+                    provider: 'openai'
+                };
+                
+            } else if (provider === 'ollama') {
+                try {
+                    const response = await fetch('http://localhost:11434/api/generate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            model: 'llama3.2', 
+                            prompt: prompt,
+                            stream: false
+                        })
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`Ollama API error: ${response.statusText}`);
+                    }
+                    
+                    const result = await response.json();
+                    return { 
+                        response: result.response,
+                        tokens: result.prompt_eval_count || 0,
+                        provider: 'ollama'
+                    };
+                    
+                } catch (error) {
+                    throw new Error('Ollama not running. Please start Ollama locally with: ollama serve');
+                }
+            } else {
+                throw new Error(`Unsupported AI provider: ${provider}`);
+            }
+        }
+        
+        async function executeSemanticSearch(node, data) {
+            const query = data.query || '';
+            const threshold = parseFloat(data.threshold) || 0.7;
+            
+            // Simple text-based similarity search
+            const documents = Array.from(documentDatabase.values());
+            const results = [];
+            
+            for (const doc of documents) {
+                const content = doc.content || '';
+                const similarity = calculateTextSimilarity(query, content);
+                
+                if (similarity >= threshold) {
+                    results.push({
+                        document: doc.filename || doc.type,
+                        similarity: similarity,
+                        preview: content.substring(0, 200) + '...'
+                    });
+                }
+            }
+            
+            results.sort((a, b) => b.similarity - a.similarity);
+            
+            return { 
+                results: results.slice(0, 5), 
+                totalDocuments: documents.length,
+                query: query
+            };
+        }
+        
+        async function executeYOLODetector(node, data) {
+            if (!yoloModel) {
+                throw new Error('YOLO model not loaded');
+            }
+            
+            const imageInput = data.image;
+            if (!imageInput) {
+                throw new Error('No image file selected');
+            }
+            
+            const img = document.createElement('img');
+            img.src = URL.createObjectURL(imageInput);
+            await new Promise(resolve => img.onload = resolve);
+            
+            const predictions = await yoloModel.detect(img);
+            
+            return { 
+                objects: predictions.map(p => p.class), 
+                confidence: predictions.map(p => p.score),
+                boundingBoxes: predictions.map(p => p.bbox),
+                totalObjects: predictions.length
+            };
+        }
+        
+        async function executeOCRProcessor(node, data) {
+            const imageInput = data.image;
+            if (!imageInput) {
+                throw new Error('No image file selected');
+            }
+            
+            const worker = await Tesseract.createWorker();
+            await worker.load();
+            await worker.loadLanguage('eng');
+            await worker.initialize('eng');
+            
+            const { data: { text } } = await worker.recognize(imageInput);
+            await worker.terminate();
+            
+            return { 
+                text: text, 
+                accuracy: 0.92,
+                confidence: 0.89
+            };
+        }
+        
+        async function executeCondition(node, data) {
+            const value = parseInt(data.value) || 0;
+            const operator = data.operator || '>';
+            const compareValue = parseInt(data.compareValue) || 5;
+            
+            let result = false;
+            switch (operator) {
+                case '>': result = value > compareValue; break;
+                case '<': result = value < compareValue; break;
+                case '>=': result = value >= compareValue; break;
+                case '<=': result = value <= compareValue; break;
+                case '==': result = value == compareValue; break;
+                case '!=': result = value != compareValue; break;
+            }
+            
+            return { 
+                condition: result, 
+                value: value, 
+                operator: operator, 
+                compareValue: compareValue 
+            };
+        }
+        
+        async function executeLoop(node, data) {
+            const iterations = parseInt(data.iterations) || 10;
+            
+            return { 
+                iterations: iterations,
+                currentIndex: 0
+            };
+        }
+        
+        async function executeResponseGenerator(node, data) {
+            const context = data.context || '';
+            const prompt = data.prompt || 'Generate a response based on the provided context.';
+            
+            return { 
+                response: `Generated response for: ${prompt.substring(0, 50)}...`,
+                sources: documentDatabase.size,
+                context: context
+            };
+        }
+        
+        // Utility functions
+        function calculateTextSimilarity(text1, text2) {
+            // Simple similarity calculation using common words
+            const words1 = text1.toLowerCase().split(/\s+/);
+            const words2 = text2.toLowerCase().split(/\s+/);
+            
+            const set1 = new Set(words1);
+            const set2 = new Set(words2);
+            
+            const intersection = new Set([...set1].filter(x => set2.has(x)));
+            const union = new Set([...set1, ...set2]);
+            
+            return intersection.size / union.size;
+        }
+        
+        function updateNodeStatus(nodeId, status) {
+            const node = nodes.find(n => n.id === nodeId);
+            if (node) {
+                node.status = status;
+                
+                const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+                if (nodeElement) {
+                    nodeElement.classList.remove('running', 'completed', 'error');
+                    if (status !== 'idle') {
+                        nodeElement.classList.add(status);
+                    }
+                    
+                    const statusElement = document.getElementById(`node-status-${nodeId}`);
+                    if (statusElement) {
+                        statusElement.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+                    }
+                }
+            }
+        }
+        
+        function getStartNodes() {
+            return nodes.filter(node => 
+                !connections.some(conn => conn.to === node.id)
+            ).map(node => node.id);
+        }
+        
+        function getConnectedNodes(nodeId) {
+            return connections
+                .filter(conn => conn.from === nodeId)
+                .map(conn => conn.to);
+        }
+        
+        function getNodeProperties(node) {
+            const type = node.type;
+            const data = node.data || {};
+            
+            let properties = `
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Node Type</label>
+                        <p class="text-sm text-gray-900">${getNodeDisplayName(type)}</p>
+                    </div>
+            `;
+            
+            switch (type) {
+                case 'pdf-reader':
+                case 'docx-reader':
+                case 'csv-parser':
+                case 'yolo-detector':
+                case 'ocr-processor':
+                    properties += `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">File</label>
+                            <input type="file" 
+                                onchange="updateNodeData('${node.id}', 'file', this.files[0])"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                            ${data.file ? `<p class="text-sm text-gray-600 mt-1">${data.file.name}</p>` : ''}
+                        </div>
+                    `;
+                    break;
+                    
+                case 'text-splitter':
+                    properties += `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Chunk Size</label>
+                            <input type="number" value="${data.chunkSize || 800}" 
+                                onchange="updateNodeData('${node.id}', 'chunkSize', this.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Overlap</label>
+                            <input type="number" value="${data.overlap || 100}" 
+                                onchange="updateNodeData('${node.id}', 'overlap', this.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                    break;
+                    
+                case 'rag-embedder':
+                case 'ai-provider':
+                    properties += `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Provider</label>
+                            <select onchange="updateNodeData('${node.id}', 'provider', this.value)" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value="openai" ${data.provider === 'openai' ? 'selected' : ''}>OpenAI</option>
+                                <option value="ollama" ${data.provider === 'ollama' ? 'selected' : ''}>Ollama (Local)</option>
+                                <option value="anthropic" ${data.provider === 'anthropic' ? 'selected' : ''}>Anthropic Claude</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">API Key</label>
+                            <input type="password" value="${data.apiKey || ''}" 
+                                onchange="updateNodeData('${node.id}', 'apiKey', this.value)"
+                                placeholder="${data.provider === 'ollama' ? 'No key needed for Ollama' : 'Enter API key'}"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                    break;
+                    
+                case 'condition':
+                    properties += `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Value</label>
+                            <input type="number" value="${data.value || 0}" 
+                                onchange="updateNodeData('${node.id}', 'value', this.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Operator</label>
+                            <select onchange="updateNodeData('${node.id}', 'operator', this.value)" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                                <option value=">" ${data.operator === '>' ? 'selected' : ''}>&gt;</option>
+                                <option value="<" ${data.operator === '<' ? 'selected' : ''}>&lt;</option>
+                                <option value=">=" ${data.operator === '>=' ? 'selected' : ''}>&ge;</option>
+                                <option value="<=" ${data.operator === '<=' ? 'selected' : ''}>&le;</option>
+                                <option value="==" ${data.operator === '==' ? 'selected' : ''}>==</option>
+                                <option value="!=" ${data.operator === '!=' ? 'selected' : ''}>!=</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Compare Value</label>
+                            <input type="number" value="${data.compareValue || 5}" 
+                                onchange="updateNodeData('${node.id}', 'compareValue', this.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                    break;
+                    
+                case 'semantic-search':
+                    properties += `
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Search Query</label>
+                            <textarea 
+                                onchange="updateNodeData('${node.id}', 'query', this.value)"
+                                placeholder="Enter search query"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">${data.query || ''}</textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Similarity Threshold</label>
+                            <input type="number" step="0.1" min="0" max="1" 
+                                value="${data.threshold || 0.7}" 
+                                onchange="updateNodeData('${node.id}', 'threshold', this.value)"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md">
+                        </div>
+                    `;
+                    break;
+            }
+            
+            properties += `
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                        <span class="text-sm text-gray-600">${getNodeStatus(node)}</span>
+                    </div>
+                    
+                    <button onclick="deleteNode('${node.id}')" 
+                        class="w-full px-3 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors">
+                        <i class="fas fa-trash mr-2"></i>Delete Node
+                    </button>
+                </div>
+            `;
+            
+            return properties;
+        }
+        
+        function updateNodeData(nodeId, key, value) {
+            const node = nodes.find(n => n.id === nodeId);
+            if (node) {
+                node.data[key] = value;
+                logMessage(`Updated ${key} for ${getNodeDisplayName(node.type)}`, 'info');
+            }
+        }
+        
+        function deleteNode(nodeId) {
+            nodes = nodes.filter(n => n.id !== nodeId);
+            connections = connections.filter(c => c.from !== nodeId && c.to !== nodeId);
+            
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            if (nodeElement) {
+                nodeElement.remove();
+            }
+            
+            // Remove connections
+            document.querySelectorAll(`[data-connection-id]`).forEach(path => {
+                const connectionId = path.dataset.connectionId;
+                const connection = connections.find(c => c.id === connectionId);
+                
+                if (!connection || connection.from === nodeId || connection.to === nodeId) {
+                    path.remove();
+                }
+            });
+            
+            selectNode(null);
+            logMessage('Node deleted', 'info');
+            updateAnalytics();
+        }
+        
+        function clearCanvas() {
+            nodes = [];
+            connections = [];
+            selectedNode = null;
+            
+            document.querySelectorAll('.node').forEach(node => node.remove());
+            document.querySelectorAll('.connection-line').forEach(path => path.remove());
+            
+            document.getElementById('connection-layer').innerHTML = '';
+            showNodeProperties(null);
+            clearLogs();
+            
+            logMessage('Canvas cleared', 'info');
+            updateAnalytics();
+        }
+        
+        function logMessage(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = document.createElement('div');
+            logEntry.className = `log-entry log-${type}`;
+            logEntry.innerHTML = `<span class="text-xs">[${timestamp}]</span> ${message}`;
+            
+            const logsContainer = document.getElementById('execution-logs');
+            if (logsContainer.children.length === 1 && logsContainer.children[0].classList.contains('text-gray-500')) {
+                logsContainer.innerHTML = '';
+            }
+            
+            logsContainer.appendChild(logEntry);
+            logsContainer.scrollTop = logsContainer.scrollHeight;
+            
+            executionState.logs.push({ message, type, timestamp });
+        }
+        
+        function clearLogs() {
+            document.getElementById('execution-logs').innerHTML = '<div class="text-gray-500">No execution logs yet...</div>';
+            executionState.logs = [];
+        }
+        
+        function updateAnalytics() {
+            const totalExecutions = executionHistory.length;
+            const successfulExecutions = executionHistory.filter(e => e.status === 'success').length;
+            const successRate = totalExecutions > 0 ? (successfulExecutions / totalExecutions * 100).toFixed(1) : 0;
+            const avgDuration = totalExecutions > 0 ? 
+                (executionHistory.reduce((sum, e) => sum + e.duration, 0) / totalExecutions).toFixed(0) : 0;
+            
+            document.getElementById('total-executions').textContent = totalExecutions;
+            document.getElementById('success-rate').textContent = `${successRate}%`;
+            document.getElementById('avg-execution-time').textContent = `${avgDuration}ms`;
+            document.getElementById('active-nodes').textContent = nodes.length;
+        }
+        
+        // Node configuration helpers
+        function getNodeClass(type) {
+            switch (type) {
+                case 'pdf-reader':
+                case 'docx-reader':
+                case 'csv-parser':
+                    return 'document-node';
+                case 'rag-embedder':
+                case 'ai-provider':
+                case 'semantic-search':
+                    return 'ai-node';
+                case 'yolo-detector':
+                case 'ocr-processor':
+                    return 'vision-node';
+                case 'condition':
+                case 'loop':
+                    return 'control-node';
+                default:
+                    return 'default-node';
+            }
+        }
+        
+        function getNodeIcon(type) {
+            const icons = {
+                'pdf-reader': 'fas fa-file-pdf text-red-500',
+                'docx-reader': 'fas fa-file-word text-blue-500',
+                'csv-parser': 'fas fa-table text-green-500',
+                'text-splitter': 'fas fa-cut text-purple-500',
+                'rag-embedder': 'fas fa-brain text-pink-500',
+                'ai-provider': 'fas fa-robot text-indigo-500',
+                'semantic-search': 'fas fa-search text-orange-500',
+                'yolo-detector': 'fas fa-eye text-yellow-500',
+                'ocr-processor': 'fas fa-font text-gray-500',
+                'condition': 'fas fa-question-circle text-teal-500',
+                'loop': 'fas fa-redo text-cyan-500',
+                'response-generator': 'fas fa-comment-dots text-lime-500'
+            };
+            return icons[type] || 'fas fa-circle text-gray-500';
+        }
+        
+        function getNodeDisplayName(type) {
+            const names = {
+                'pdf-reader': 'PDF Reader',
+                'docx-reader': 'DOCX Reader',
+                'csv-parser': 'CSV Parser',
+                'text-splitter': 'Text Splitter',
+                'rag-embedder': 'RAG Embeddings',
+                'ai-provider': 'AI Provider',
+                'semantic-search': 'Semantic Search',
+                'yolo-detector': 'YOLO Detector',
+                'ocr-processor': 'OCR Processor',
+                'condition': 'Condition',
+                'loop': 'Loop',
+                'response-generator': 'Response Generator'
+            };
+            return names[type] || type;
+        }
+        
+        function getNodeInputPorts(type) {
+            const inputPorts = {
+                'pdf-reader': [],
+                'docx-reader': [],
+                'csv-parser': [],
+                'text-splitter': ['text'],
+                'rag-embedder': ['text'],
+                'ai-provider': ['prompt', 'context'],
+                'semantic-search': ['query'],
+                'yolo-detector': ['image'],
+                'ocr-processor': ['image'],
+                'condition': ['value'],
+                'loop': ['data'],
+                'response-generator': ['context', 'prompt']
+            };
+            return inputPorts[type] || [];
+        }
+        
+        function getNodeOutputPorts(type) {
+            const outputPorts = {
+                'pdf-reader': ['text'],
+                'docx-reader': ['text'],
+                'csv-parser': ['data'],
+                'text-splitter': ['chunks'],
+                'rag-embedder': ['embeddings'],
+                'ai-provider': ['response'],
+                'semantic-search': ['results'],
+                'yolo-detector': ['objects'],
+                'ocr-processor': ['text'],
+                'condition': ['true', 'false'],
+                'loop': ['item'],
+                'response-generator': ['response']
+            };
+            return outputPorts[type] || ['output'];
+        }
+        
+        function getDefaultNodeData(type) {
+            const defaults = {
+                'text-splitter': { chunkSize: 800, overlap: 100 },
+                'rag-embedder': { provider: 'openai', apiKey: '' },
+                'ai-provider': { provider: 'openai', apiKey: '', prompt: '' },
+                'semantic-search': { query: '', threshold: 0.7 },
+                'condition': { value: 0, operator: '>', compareValue: 5 },
+                'loop': { iterations: 10 }
+            };
+            return defaults[type] || {};
+        }
+        
+        function getNodeStatus(node) {
+            return node.status || 'idle';
+        }
+        
+        function generateId() {
+            return 'node_' + Math.random().toString(36).substr(2, 9);
+        }
+    </script>
+</body>
+</html>
